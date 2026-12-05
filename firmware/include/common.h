@@ -12,7 +12,9 @@
 // Phân loại gói tin: Dữ liệu chính hay Gói xác nhận ACK
 enum MsgType : uint8_t {
     MSG_DATA = 0,
-    MSG_ACK  = 1
+    MSG_ACK  = 1,
+    MSG_CONTROL = 2,
+    MSG_TYPE_TELEMETRY = 3
 };
 
 typedef struct struct_dht20_msg {
@@ -20,6 +22,9 @@ typedef struct struct_dht20_msg {
     uint32_t packetId;    // Số thứ tự gói tin để khớp ACK
     float temperature;
     float humidity;
+    float soilMoisture;
+    bool pumpState;
+    bool fanState;
 } struct_dht20_msg;
 
 typedef struct espnow_packet_t {
