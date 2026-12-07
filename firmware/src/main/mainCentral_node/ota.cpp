@@ -8,7 +8,7 @@
 #include <mbedtls/sha256.h>
 #include <esp_partition.h>
 
-#define FIRMWARE_VERSION "1.0.3"
+#define FIRMWARE_VERSION "1.0.4"
 
 extern Preferences preferences;
 extern String savedMqtt;
@@ -16,7 +16,7 @@ extern bool currentPumpState;
 extern bool currentFanState;
 extern volatile bool pendingNodeControl;
 
-const int OTA_SERVER_PORT = 8000;
+const int OTA_SERVER_PORT = 8080;
 const char* MQTT_STATUS_TOPIC = "esp/central/ota_status";
 const char* MQTT_TOPIC_SUB    = "esp/central/control";
 bool isPendingVerify = false;

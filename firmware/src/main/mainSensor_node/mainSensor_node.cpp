@@ -6,18 +6,38 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <DHT20.h>
+#include <Adafruit_NeoPixel.h>
 #include "common.h"
 #include "../../../webpage/webPage_SensorNode.h"
 
 #define I2C_SDA 11
 #define I2C_SCL 12
 #define CORE1 1
-#define SOIL_ADC_PIN   4     // Chân đọc cảm biến độ ẩm đất Analog (ESP32-S3 GPIO 4)
-#define PUMP_RELAY_PIN 16    // Chân GPIO điều khiển Rơ-le Bơm (Pump)
-#define LED_PIN 48
-#define FAN_RELAY_PIN  17    // Chân GPIO điều khiển Rơ-le Quạt (Fan)
+
+// ---------------- Cảm biến độ ẩm đất ----------------
+#define SOIL_ADC_PIN   9      // ESP32-S3 GPIO9 (ADC1_CH8) - dùng được khi bật WiFi/ESP-NOW
+// Cảm biến loại điện trở (2 que + module LM393): khô / ngoài không khí -> ADC = 4095 là BÌNH THƯỜNG
+#define SOIL_DRY_RAW   4095   // Hiệu chuẩn: giá trị ADC khi đất khô hoàn toàn
+#define SOIL_WET_RAW   1200   // Hiệu chuẩn: giá trị ADC khi nhúng que vào nước
+#define SOIL_RAW_MIN   100    // Dưới mức này -> coi như AO chạm GND / mất nguồn cảm biến
+#define SOIL_SAMPLES   16     // Số mẫu lấy trung bình để giảm nhiễu ADC
+#define SOIL_DEBUG_RAW 1      // 1 = in giá trị ADC thô để hiệu chuẩn, xong thì đặt 0
+
+// ---------------- Actuator ----------------
+// TẠM THỜI: dùng 2 LED có sẵn trên Yolo UNO thay cho rơ-le
+//   Pump -> LED đơn GPIO48
+//   Fan  -> LED RGB NeoPixel GPIO45 (sáng màu xanh dương)
+// Khi lắp rơ-le thật: đặt USE_ONBOARD_LED_ACTUATORS = 0
+#define USE_ONBOARD_LED_ACTUATORS 1
+#define PUMP_LED_PIN   48
+#define FAN_RGB_PIN    45
+#define PUMP_RELAY_PIN 16     // Chân GPIO điều khiển Rơ-le Bơm (Pump)
+#define FAN_RELAY_PIN  17     // Chân GPIO điều khiển Rơ-le Quạt (Fan)
 #define RELAY_ACTIVE_LOW false // Đổi thành true nếu dùng module rơ-le kích mức thấp (LOW = Bật)
-#define TEST 1
+
+#if USE_ONBOARD_LED_ACTUATORS
+Adafruit_NeoPixel fanRgb(1, FAN_RGB_PIN, NEO_GRB + NEO_KHZ800);
+#endif
 const char* TARGET_ROUTER_SSID = "Sam-888";
 const uint8_t RECEIVER_MAC[]   = {0x10, 0x20, 0xBA, 0x06, 0x55, 0xB0};
 
@@ -142,76 +162,57 @@ void checkBootButtonConfigMode() {
     }
 }
 
-#ifndef TEST
-void applyActuatorOutputs(bool pump, bool fan) {
-    if (RELAY_ACTIVE_LOW) {
-        digitalWrite(PUMP_RELAY_PIN, pump ? LOW : HIGH);
-        digitalWrite(FAN_RELAY_PIN,  fan  ? LOW : HIGH);
-    } else {
-        digitalWrite(PUMP_RELAY_PIN, pump ? HIGH : LOW);
-        digitalWrite(FAN_RELAY_PIN,  fan  ? HIGH : LOW);
-    }
-}
+void applyActuatorOutputs(bool pump, bool fan);
+
+void initActuators() {
+#if USE_ONBOARD_LED_ACTUATORS
+    pinMode(PUMP_LED_PIN, OUTPUT);
+    fanRgb.begin();
+    fanRgb.setBrightness(40);
 #else
-void applyActuatorOutputs(bool pump, bool fan) {
-    digitalWrite(LED_PIN, pump ? HIGH : LOW);
+    pinMode(PUMP_RELAY_PIN, OUTPUT);
+    pinMode(FAN_RELAY_PIN, OUTPUT);
+#endif
+    applyActuatorOutputs(false, false);
 }
+
+void applyActuatorOutputs(bool pump, bool fan) {
+#if USE_ONBOARD_LED_ACTUATORS
+    digitalWrite(PUMP_LED_PIN, pump ? HIGH : LOW);
+    fanRgb.setPixelColor(0, fan ? fanRgb.Color(0, 0, 255) : 0);
+    fanRgb.show();
+#else
+    const uint8_t on  = RELAY_ACTIVE_LOW ? LOW  : HIGH;
+    const uint8_t off = RELAY_ACTIVE_LOW ? HIGH : LOW;
+    digitalWrite(PUMP_RELAY_PIN, pump ? on : off);
+    digitalWrite(FAN_RELAY_PIN,  fan  ? on : off);
+#endif
+}
+
+// Đọc độ ẩm đất: trả về 0..100 (%), hoặc -1 nếu cảm biến lỗi / bị rút ra
+float readSoilPercent() {
+    uint32_t sum = 0;
+    for (int i = 0; i < SOIL_SAMPLES; i++) {
+        sum += analogRead(SOIL_ADC_PIN);
+        delayMicroseconds(200);
+    }
+    int raw = sum / SOIL_SAMPLES;
+
+    // Khô (raw cao) -> 0%, Ướt (raw thấp) -> 100%
+    float pct = (float)(SOIL_DRY_RAW - raw) * 100.0f / (SOIL_DRY_RAW - SOIL_WET_RAW);
+    pct = constrain(pct, 0.0f, 100.0f);
+
+#if SOIL_DEBUG_RAW
+    Serial.printf("[Soil] ADC raw = %d -> %.1f %%\n", raw, pct);
 #endif
 
-// ================= CALLBACK NHẬN LỆNH TỪ ESP32 CENTRAL =================
-#ifndef TEST
-void onControlCommandRecv(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len) {
-    if (memcmp(info->src_addr, receiverMac, 6) != 0 || len != sizeof(struct_dht20_msg)) {
-        return;
+    if (raw < SOIL_RAW_MIN) {
+        Serial.printf("[Soil] ADC qua thap (%d) -> AO cham GND / mat nguon cam bien!\n", raw);
+        return -1;
     }
-
-    struct_dht20_msg cmd;
-    memcpy(&cmd, incomingData, sizeof(cmd));
-
-    if (cmd.msgType == MSG_TYPE_CONTROL) {
-        if (xSemaphoreTakeFromISR(dataMutex, NULL) == pdTRUE) {
-            if (cmd.pumpState && !myData.pumpState) {
-                pumpStartTime = millis();
-            } else if (!cmd.pumpState) {
-                pumpStartTime = 0;
-            }
-
-            myData.pumpState = cmd.pumpState;
-            myData.fanState  = cmd.fanState;
-            xSemaphoreGiveFromISR(dataMutex, NULL);
-        }
-
-        // Kích hoạt rơ-le phần cứng ngay lập tức
-        applyActuatorOutputs(cmd.pumpState, cmd.fanState);
-        commandReceivedFlag = true; // Báo hiệu cho loop() gửi ACK trạng thái về Central ngay
-    }
+    return pct;
 }
-#else
-void onControlCommandRecv(const esp_now_peer_info_t *info, const uint8_t *incomingData, int len) {
-    if (memcmp(info->peer_addr, receiverMac, 6) != 0 || len != sizeof(struct_dht20_msg)) {
-        return;
-    }
 
-    struct_dht20_msg cmd;
-    memcpy(&cmd, incomingData, sizeof(cmd));
-
-    if (cmd.msgType == MSG_CONTROL) {
-        if (xSemaphoreTakeFromISR(dataMutex, NULL) == pdTRUE) {
-            if (cmd.pumpState && !myData.pumpState) {
-                pumpStartTime = millis();
-            } else if (!cmd.pumpState) {
-                pumpStartTime = 0;
-            }
-
-            myData.pumpState = cmd.pumpState;
-            myData.fanState  = cmd.fanState;
-            xSemaphoreGiveFromISR(dataMutex, NULL);
-        }
-        applyActuatorOutputs(cmd.pumpState, cmd.fanState);
-        commandReceivedFlag = true; 
-    }
-}
-#endif
 void syncChannelWithRouter() {
     int n = WiFi.scanNetworks();
     for (int i = 0; i < n; i++) {
@@ -240,57 +241,39 @@ void syncChannelWithRouter() {
 
 void dht20Func(void* pvParameters)
 {
-    int status = 0;
-    float soilPercent = -1;
     TickType_t lastWakeTime = xTaskGetTickCount();
     const TickType_t period = pdMS_TO_TICKS(10000);
     while(1)
     {
-        status = dht20.read();
-        float temperature = -1;
-        float humidity = -1;
-        if(status == DHT20_OK)
-        {
+        // DHT20 (nhiệt độ / độ ẩm không khí)
+        float temperature = NAN;
+        float humidity    = NAN;
+        if (dht20.read() == DHT20_OK) {
             temperature = dht20.getTemperature();
-            humidity = dht20.getHumidity();
-            #ifndef TEST
-            int rawSoil = analogRead(SOIL_ADC_PIN);
-            float soilPercent = constrain(map(rawSoil, 4095, 1200, 0, 100), 0, 100);
-            #else
-            soilPercent++;
-            #endif
+            humidity    = dht20.getHumidity();
             if (isnan(temperature) || isnan(humidity)) {
                 Serial.println("Failed to read from DHT sensor!");
-                temperature = humidity =  -1;
             }
-            if (xSemaphoreTake(dataMutex, portMAX_DELAY)) {
-                if (temperature != -1) {
-                    myData.temperature = temperature;
-                    myData.humidity = humidity;
-                }
-                myData.soilMoisture = soilPercent;
-                xSemaphoreGive(dataMutex);
-            }
-            // if (xSemaphoreTake(serialMutex, portMAX_DELAY)) {
-            //     if (status == DHT20_OK) {
-            //         Serial.printf("[Sensor] Temp: %.2f C | Hum: %.2f %% | Soil: %.1f %% | Pump: %s | Fan: %s\n",
-            //                     myData.temperature, myData.humidity, myData.soilMoisture,
-            //                     myData.pumpState ? "ON" : "OFF", myData.fanState ? "ON" : "OFF");
-            //     } else {
-            //         Serial.println("[Sensor] Failed to read from DHT20! - Retrying");
-            //     }
-            //     xSemaphoreGive(serialMutex);
-            // }
-        }
-        else
-        {
+        } else {
             Serial.println("Failed to read from DHT sensor! - Retrying");
         }
+
+        // Độ ẩm đất: đọc ĐỘC LẬP với DHT20 (DHT20 lỗi vẫn cập nhật được soil)
+        float soilPercent = readSoilPercent();
+
+        if (xSemaphoreTake(dataMutex, portMAX_DELAY)) {
+            if (!isnan(temperature) && !isnan(humidity)) {
+                myData.temperature = temperature;
+                myData.humidity    = humidity;
+            }
+            myData.soilMoisture = soilPercent;   // -1 = cảm biến đất lỗi
+            xSemaphoreGive(dataMutex);
+        }
+
         vTaskDelayUntil(&lastWakeTime, period);
     }
 }
 
-#ifndef TEST
 void checkPumpFailSafe() {
     bool triggered = false;
     if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(50))) {
@@ -346,76 +329,22 @@ void processIncomingCommands() {
         }
     }
 }
-#else
-void checkPumpFailSafe() {
-    bool triggered = false;
-    if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(50))) {
-        if (myData.pumpState && (millis() - pumpStartTime >= MAX_PUMP_RUNTIME_MS)) {
-            myData.pumpState = false;
-            pumpStartTime = 0;
-            applyActuatorOutputs(false, myData.fanState);
-            triggered = true;
-        }
-        xSemaphoreGive(dataMutex);
-    }
 
-    if (triggered) {
-        if (xSemaphoreTake(serialMutex, pdMS_TO_TICKS(50))) {
-            Serial.println("[FAIL-SAFE] CANH BAO: Bom chay qua 120! Tu dong ngat an toan.");
-            xSemaphoreGive(serialMutex);
-        }
-        commandReceivedFlag = true; // Gửi ngay trạng thái đã tắt bơm về Central
-    }
-}
-void processIncomingCommands() {
-    espnow_packet_t rxPacket;
-    
-    // Lấy gói tin từ rxQueue (không chặn vòng lặp: ticksToWait = 0)
-    while (espnowReceive(&rxPacket, 0)) {
-        // 1. Kiểm tra đúng địa chỉ MAC của ESP32 Central
-        if (memcmp(rxPacket.src_mac, receiverMac, 6) != 0) {
-            continue;
-        }
-
-        // 2. Xử lý gói tin điều khiển Pump / Fan
-        if (rxPacket.payload.msgType == MSG_CONTROL) {
-            // Gửi ngay gói ACK xác nhận về cho ESP32 Central (nếu Central dùng espnowSendWithAck)
-            struct_dht20_msg ackMsg = rxPacket.payload;
-            ackMsg.msgType = MSG_ACK;
-            espnowSend(receiverMac, ackMsg);
-
-            if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(100))) {
-                if (rxPacket.payload.pumpState && !myData.pumpState) {
-                    pumpStartTime = millis();
-                } else if (!rxPacket.payload.pumpState) {
-                    pumpStartTime = 0;
-                }
-
-                myData.pumpState = rxPacket.payload.pumpState;
-                myData.fanState  = rxPacket.payload.fanState;
-                xSemaphoreGive(dataMutex);
-            }
-
-            // Thực thi đóng/ngắt phần cứng ngay lập tức
-            applyActuatorOutputs(rxPacket.payload.pumpState, rxPacket.payload.fanState);
-            commandReceivedFlag = true; // Kích hoạt gửi telemetry cập nhật trạng thái lên CoreIOT
-        }
-    }
-}
-#endif
 void setup() {
     Serial.begin(BAUDRATE);
+
+    // Tạo mutex ĐẦU TIÊN: loop()/checkPumpFailSafe() dùng chúng kể cả khi setup() return sớm
+    serialMutex = xSemaphoreCreateMutex();
+    dataMutex = xSemaphoreCreateMutex();
+
     Wire.begin(I2C_SDA, I2C_SCL);
     printf("The Address of DHT20: %d\n",dht20.getAddress());
     dht20.begin();
-    #ifndef TEST
-    pinMode(PUMP_RELAY_PIN, OUTPUT);
-    pinMode(FAN_RELAY_PIN, OUTPUT);
-    #else
-    pinMode(LED_PIN, OUTPUT);
-    pinMode(FAN_RELAY_PIN, OUTPUT);
-    #endif
-    applyActuatorOutputs(false, false);
+
+    pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
+    analogReadResolution(12);
+    analogSetPinAttenuation(SOIL_ADC_PIN, ADC_11db);   // đo được 0..~3.1V
+    initActuators();
     loadNodeConfig();
     if (digitalRead(BOOT_BTN_PIN) == LOW) {
         startConfigPortal();
@@ -434,9 +363,6 @@ void setup() {
         Serial.println("Them Peer that bai!");
         return;
     }
-    processIncomingCommands();
-    serialMutex = xSemaphoreCreateMutex();
-    dataMutex = xSemaphoreCreateMutex();
     myData.msgType = MSG_DATA;
     myData.packetId = 0;
     myData.temperature = 0;
@@ -444,6 +370,7 @@ void setup() {
     myData.soilMoisture = 0;
     myData.pumpState = false;
     myData.fanState = false;
+    processIncomingCommands();   // sau khi đã khởi tạo myData, để lệnh nhận được không bị ghi đè
     xTaskCreatePinnedToCore(dht20Func,"Temperature and Humidity",3072,nullptr,2,nullptr,CORE1);
 
 }

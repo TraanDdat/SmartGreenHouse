@@ -38,6 +38,8 @@ const char* COREIOT_HOST  = "app.coreiot.io";
 const int   COREIOT_PORT  = 1883;
 // Token DÀNH RIÊNG cho ESP32 Central (không dùng chung với script Python trên PC)
 const char* COREIOT_TOKEN = "uj8vx5jhfidd61imm3k8";
+// Phải khớp "deviceTelemetryTopic" trong deviceprofile.json (profile "Temperature Sensor")
+const char* COREIOT_TELEMETRY_TOPIC = "esp/telemetry";
 
 uint8_t sensorNodeMac[6] = {0x80, 0xB5, 0x4E, 0xDE, 0xEE, 0xB8};
 bool hasLearnedNodeMac = false;
@@ -64,6 +66,31 @@ void dispatchControlToSensorNode(bool pump, bool fan) {
                       pump ? "ON" : "OFF", fan ? "ON" : "OFF", ch);
     } else {
         Serial.println("[Central -> Sensor Node] Loi gui lenh ESP-NOW!");
+    }
+}
+
+// Đẩy trạng thái Pump/Fan lên CoreIOT để Dashboard (getTimeSeries pump_state/fan_state)
+// và Rule Chain (latestTs pump_state/fan_state) luôn thấy trạng thái mới nhất.
+void publishActuatorStateToCoreIot() {
+    if (!coreIotClient.connected()) return;
+    JsonDocument doc;
+    doc["pump_state"] = currentPumpState;
+    doc["fan_state"]  = currentFanState;
+    char buf[64];
+    size_t len = serializeJson(doc, buf, sizeof(buf));
+    coreIotClient.publish(COREIOT_TELEMETRY_TOPIC, (const uint8_t*)buf, len);
+}
+
+// Gửi cùng một gói telemetry tới PC (local MQTT) và CoreIOT (device ESP32 Central)
+void publishTelemetry(JsonDocument& doc, char* jsonBuffer, size_t bufferSize, const char* tag) {
+    size_t len = serializeJson(doc, jsonBuffer, bufferSize);
+
+    if (mqttClient.connected() && mqttClient.publish(MQTT_TOPIC, jsonBuffer, len)) {
+        Serial.printf("[%s -> PC] %s\n", tag, jsonBuffer);
+    }
+    if (coreIotClient.connected() &&
+        coreIotClient.publish(COREIOT_TELEMETRY_TOPIC, (const uint8_t*)jsonBuffer, len)) {
+        Serial.printf("[%s -> CoreIOT] %s\n", tag, jsonBuffer);
     }
 }
 
@@ -113,6 +140,11 @@ void onCoreIotMessage(char* topic, byte* payload, unsigned int length) {
             coreIotClient.publish(responseTopic.c_str(), resBuf);
             Serial.printf("[CoreIOT RPC] Nhan lenh setFan -> %s\n", currentFanState ? "ON" : "OFF");
         }
+        else {
+            return;
+        }
+
+        publishActuatorStateToCoreIot();
     }
 }
 
@@ -139,7 +171,6 @@ void sendSimulatedTelemetry(char* jsonBuffer, size_t bufferSize) {
 
     if ((now - lastSimTick) < pdMS_TO_TICKS(5000)) return;
     lastSimTick = now;
-    if (!mqttClient.connected()) return;
 
     float simT[] = {27.0f, 29.0f, 38.0f};
     float simH[] = {68.0f, 52.0f, 35.0f};
@@ -164,10 +195,7 @@ void sendSimulatedTelemetry(char* jsonBuffer, size_t bufferSize) {
     doc["ai_state"]      = aiRes.stateText;
     doc["ai_confidence"] = aiRes.confidence;
 
-    size_t len = serializeJson(doc, jsonBuffer, bufferSize);
-    if (mqttClient.publish(MQTT_TOPIC, jsonBuffer, len)) {
-        Serial.printf("[SIM + AI -> PC] %s\n", jsonBuffer);
-    }
+    publishTelemetry(doc, jsonBuffer, bufferSize, "SIM + AI");
 }
 #endif
 
@@ -227,30 +255,25 @@ void gatewayTask(void* pvParameters) {
                 rxPacket.payload.soilMoisture
             );
 
-            if (mqttClient.connected()) {
-                snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
-                         rxPacket.src_mac[0], rxPacket.src_mac[1], rxPacket.src_mac[2],
-                         rxPacket.src_mac[3], rxPacket.src_mac[4], rxPacket.src_mac[5]);
+            snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
+                     rxPacket.src_mac[0], rxPacket.src_mac[1], rxPacket.src_mac[2],
+                     rxPacket.src_mac[3], rxPacket.src_mac[4], rxPacket.src_mac[5]);
 
-                JsonDocument doc;
-                doc["sensor_mac"]    = macStr;
-                doc["packet_id"]     = rxPacket.payload.packetId;
-                doc["temperature"]   = rxPacket.payload.temperature;
-                doc["humidity"]      = rxPacket.payload.humidity;
-                doc["soil_moisture"] = rxPacket.payload.soilMoisture;
-                // Gửi trạng thái chuẩn đang được quản lý tại Central
-                doc["pump_state"]    = currentPumpState;
-                doc["fan_state"]     = currentFanState;
+            JsonDocument doc;
+            doc["sensor_mac"]    = macStr;
+            doc["packet_id"]     = rxPacket.payload.packetId;
+            doc["temperature"]   = rxPacket.payload.temperature;
+            doc["humidity"]      = rxPacket.payload.humidity;
+            doc["soil_moisture"] = rxPacket.payload.soilMoisture;
+            // Gửi trạng thái chuẩn đang được quản lý tại Central
+            doc["pump_state"]    = currentPumpState;
+            doc["fan_state"]     = currentFanState;
 
-                doc["ai_state_code"] = aiRes.stateCode;
-                doc["ai_state"]      = aiRes.stateText;
-                doc["ai_confidence"] = aiRes.confidence;
+            doc["ai_state_code"] = aiRes.stateCode;
+            doc["ai_state"]      = aiRes.stateText;
+            doc["ai_confidence"] = aiRes.confidence;
 
-                size_t len = serializeJson(doc, jsonBuffer, sizeof(jsonBuffer));
-                if (mqttClient.publish(MQTT_TOPIC, jsonBuffer, len)) {
-                    Serial.printf("[ESP Central -> PC] %s\n", jsonBuffer);
-                }
-            }
+            publishTelemetry(doc, jsonBuffer, sizeof(jsonBuffer), "ESP Central");
         }
 
 #if ENABLE_TEST

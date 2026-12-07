@@ -1,5 +1,5 @@
 {
-  "title": "Smart Greenhouse",
+  "title": "Smart Greenhouse Latest",
   "name": "Smart Greenhouse",
   "image": "tb-image;/api/images/system/temperature-and-humidity.jpg",
   "mobileHide": false,
@@ -1622,7 +1622,7 @@
           "widgetStyle": {},
           "actions": {},
           "widgetCss": "",
-          "noDataDisplayMessage": "aaaaa",
+          "noDataDisplayMessage": "",
           "titleFont": {
             "size": 16,
             "sizeUnit": "px",

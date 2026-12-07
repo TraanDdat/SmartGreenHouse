@@ -12,13 +12,25 @@ LOCAL_TELEMETRY_TOPIC = "esp/central/sensors"
 COREIOT_HOST = "app.coreiot.io"
 COREIOT_PORT = 1883
 COREIOT_TOKEN = "pjmg50uzwz2wscjpu9cc"  # <-- Tạo device riêng trên CoreIOT để lấy token này
+# Phải khớp "deviceTelemetryTopic" trong deviceprofile.json (profile "Temperature Sensor")
 COREIOT_TELEMETRY_TOPIC = "esp/telemetry"
+
+# Bỏ qua node không gửi dữ liệu quá thời gian này (giây) khi tính trung bình
+DEVICE_STALE_SECONDS = 60
 
 aggregated_devices = {}
 data_lock = threading.Lock()
 
+
+def create_client(client_id):
+    # paho-mqtt >= 2.0 bắt buộc khai báo CallbackAPIVersion; giữ callback kiểu v1
+    if hasattr(mqtt, "CallbackAPIVersion"):
+        return mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, client_id=client_id)
+    return mqtt.Client(client_id=client_id)
+
+
 # --- 1. KẾT NỐI COREIOT CLOUD (CHỈ ĐẨY TELEMETRY) ---
-cloud_client = mqtt.Client(client_id="PC_Telemetry_Bridge")
+cloud_client = create_client("PC_Telemetry_Bridge")
 cloud_client.username_pw_set(COREIOT_TOKEN)
 
 def on_cloud_connect(client, userdata, flags, reason_code):
@@ -30,7 +42,7 @@ def on_cloud_connect(client, userdata, flags, reason_code):
 cloud_client.on_connect = on_cloud_connect
 
 # --- 2. KẾT NỐI MẠNG LOCAL (ESP32 CENTRAL) ---
-local_client = mqtt.Client(client_id="PC_Local_Bridge")
+local_client = create_client("PC_Local_Bridge")
 
 def on_local_connect(client, userdata, flags, reason_code):
     if reason_code == 0:
@@ -51,7 +63,8 @@ def on_local_message(client, userdata, msg):
                 "fan_state": data.get("fan_state"),
                 "ai_state_code": data.get("ai_state_code", 0),
                 "ai_state": data.get("ai_state", "NORMAL"),
-                "ai_confidence": data.get("ai_confidence", 0.0)
+                "ai_confidence": data.get("ai_confidence", 0.0),
+                "last_seen": time.time()
             }
         print(f"[Local -> PC] Nhan du lieu tu {mac}: {data}")
     except Exception as e:
@@ -65,13 +78,16 @@ def telemetry_aggregator_loop():
     while True:
         time.sleep(5)
         with data_lock:
-            if not aggregated_devices:
+            now = time.time()
+            active = [d for d in aggregated_devices.values() if now - d["last_seen"] <= DEVICE_STALE_SECONDS]
+            if not active:
                 continue
 
-            temps = [d["temperature"] for d in aggregated_devices.values() if d["temperature"] is not None]
-            humids = [d["humidity"] for d in aggregated_devices.values() if d["humidity"] is not None]
-            soils = [d["soil_moisture"] for d in aggregated_devices.values() if d["soil_moisture"] is not None]
-            latest = list(aggregated_devices.values())[-1]
+            temps = [d["temperature"] for d in active if d["temperature"] is not None]
+            humids = [d["humidity"] for d in active if d["humidity"] is not None]
+            soils = [d["soil_moisture"] for d in active if d["soil_moisture"] is not None]
+            # Trạng thái Pump/Fan/AI lấy từ gói mới nhất (theo thời gian nhận, không theo thứ tự dict)
+            latest = max(active, key=lambda d: d["last_seen"])
 
             telemetry_payload = {
                 "temperature": round(sum(temps) / len(temps), 2) if temps else 0,

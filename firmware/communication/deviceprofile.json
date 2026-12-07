@@ -1,5 +1,5 @@
 {
-  "name": "Temperature Sensor",
+  "name": "Temperature Sensor Latest",
   "description": "",
   "image": null,
   "type": "DEFAULT",
@@ -107,7 +107,7 @@
                   "type": "NUMERIC",
                   "operation": "LESS_OR_EQUAL",
                   "value": {
-                    "defaultValue": 0,
+                    "defaultValue": 30,
                     "userValue": null,
                     "dynamicValue": {
                       "sourceType": "CURRENT_DEVICE",
@@ -188,7 +188,40 @@
             "dashboardId": null
           }
         },
-        "clearRule": null,
+        "clearRule": {
+          "condition": {
+            "condition": [
+              {
+                "key": {
+                  "type": "TIME_SERIES",
+                  "key": "humidity"
+                },
+                "valueType": "NUMERIC",
+                "value": null,
+                "predicate": {
+                  "type": "NUMERIC",
+                  "operation": "GREATER_OR_EQUAL",
+                  "value": {
+                    "defaultValue": 45,
+                    "userValue": null,
+                    "dynamicValue": {
+                      "sourceType": "CURRENT_DEVICE",
+                      "sourceAttribute": "humidityAlarmThreshold",
+                      "inherit": false,
+                      "resolvedValue": null
+                    }
+                  }
+                }
+              }
+            ],
+            "spec": {
+              "type": "SIMPLE"
+            }
+          },
+          "schedule": null,
+          "alarmDetails": null,
+          "dashboardId": null
+        },
         "propagate": false,
         "propagateToOwner": false,
         "propagateToTenant": false,

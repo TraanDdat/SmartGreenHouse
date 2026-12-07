@@ -41,7 +41,7 @@ export default function App() {
   const [timeRange, setTimeRange] = useState('24H');
 
   // FastAPI Server Connection & Real Telemetry State
-  const [otaServerUrl, setOtaServerUrl] = useState('http://127.0.0.1:8000');
+  const [otaServerUrl, setOtaServerUrl] = useState('http://127.0.0.1:8080');
   const [serverConnected, setServerConnected] = useState(false);
   const [telemetryLive, setTelemetryLive] = useState(false);
 
@@ -669,7 +669,7 @@ export default function App() {
               </span>
             </div>
             <div className="mt-2 text-[11px] font-mono text-slate-500 truncate">
-              FastAPI: {serverConnected ? 'Connected (:8000)' : 'Offline (Fallback)'}
+              FastAPI: {serverConnected ? 'Connected (:8080)' : 'Offline (Fallback)'}
             </div>
           </div>
         </div>
@@ -1240,7 +1240,7 @@ export default function App() {
                   type="text"
                   value={otaServerUrl}
                   onChange={(e) => setOtaServerUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:8000"
+                  placeholder="http://127.0.0.1:8080"
                   className="bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 w-56 focus:outline-none focus:border-emerald-500"
                 />
                 <button

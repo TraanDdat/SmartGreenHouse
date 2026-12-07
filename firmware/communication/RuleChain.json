@@ -212,7 +212,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "return msg.temperature !== undefined && (metadata.ss_temperatureAlarmFlag === 'true' || metadata.ss_temperatureAlarmFlag === true);"
+          "jsScript": "if (msg.temperature === undefined) return false;\nif (!(metadata.ss_temperatureAlarmFlag === 'true' || metadata.ss_temperatureAlarmFlag === true)) return false;\nvar maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 30);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nif (metadata.fan_state === undefined) return true;\nvar currentFan = metadata.fan_state === 'true' || metadata.fan_state === true;\nreturn turnOn !== currentFan;"
         },
         "additionalInfo": {
           "layoutX": 2160,
@@ -228,7 +228,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 35);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nvar currentFan = metadata.fan_state === 'true' || metadata.fan_state === true;\n\nif (metadata.fan_state !== undefined && turnOn === currentFan) {\n    return null;\n}\n\nreturn {\n    msg: {\n        method: 'setFan',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
+          "jsScript": "var maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 30);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nreturn {\n    msg: {\n        method: 'setFan',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,
@@ -244,7 +244,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 35);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nreturn {\n    msg: {\n        fan_state: turnOn\n    },\n    metadata: metadata,\n    msgType: 'POST_ATTRIBUTES_REQUEST'\n};"
+          "jsScript": "var maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 30);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nreturn {\n    msg: {\n        fan_state: turnOn\n    },\n    metadata: metadata,\n    msgType: 'POST_ATTRIBUTES_REQUEST'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,
@@ -260,7 +260,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "return msg.humidity !== undefined && (metadata.ss_humidityAlarmFlag === 'true' || metadata.ss_humidityAlarmFlag === true);"
+          "jsScript": "if (msg.humidity === undefined) return false;\nif (!(metadata.ss_humidityAlarmFlag === 'true' || metadata.ss_humidityAlarmFlag === true)) return false;\nvar minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nif (metadata.pump_state === undefined) return true;\nvar currentPump = metadata.pump_state === 'true' || metadata.pump_state === true;\nreturn turnOn !== currentPump;"
         },
         "additionalInfo": {
           "layoutX": 2160,
@@ -276,7 +276,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nvar currentPump = metadata.pump_state === 'true' || metadata.pump_state === true;\n\nif (metadata.pump_state !== undefined && turnOn === currentPump) {\n    return null;\n}\n\nreturn {\n    msg: {\n        method: 'setPump',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
+          "jsScript": "var minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nreturn {\n    msg: {\n        method: 'setPump',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,

@@ -20,7 +20,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-OTA_PORT = 8000
+OTA_PORT = 8080
 FIRMWARE_FILE = "firmware.bin"
 META_FILE = "meta.json"
 
