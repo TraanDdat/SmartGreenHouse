@@ -2154,6 +2154,146 @@
           }
         },
         "id": "5011d0e1-7c3a-4b8e-9f21-a6c4d2e8b301"
+      },
+      "kpi-ai-state": {
+        "typeFullFqn": "system.cards.simple_card",
+        "type": "latest",
+        "sizeX": 6,
+        "sizeY": 2,
+        "config": {
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "896f8a1f-bb79-0195-8441-e99baeef964a",
+              "dataKeys": [
+                {
+                  "name": "ai_state",
+                  "type": "timeseries",
+                  "label": "AI State",
+                  "color": "#7C3AED",
+                  "units": ""
+                }
+              ]
+            }
+          ],
+          "showTitle": false,
+          "backgroundColor": "#FFFFFF",
+          "color": "#7C3AED",
+          "padding": "12px",
+          "units": "",
+          "decimals": null,
+          "settings": {
+            "labelPosition": "top",
+            "showIcon": true,
+            "iconSize": 36,
+            "iconSizeUnit": "px",
+            "icon": "psychology",
+            "iconColor": "#7C3AED",
+            "useDashedBorder": false
+          },
+          "title": "AI State",
+          "dropShadow": true,
+          "borderRadius": "12px",
+          "widgetCss": "mat-card { border-left: 4px solid #7C3AED; }",
+          "configMode": "basic",
+          "actions": {},
+          "enableFullscreen": true
+        },
+        "id": "kpi-ai-state"
+      },
+      "kpi-ai-confidence": {
+        "typeFullFqn": "system.cards.simple_card",
+        "type": "latest",
+        "sizeX": 6,
+        "sizeY": 2,
+        "config": {
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "896f8a1f-bb79-0195-8441-e99baeef964a",
+              "dataKeys": [
+                {
+                  "name": "ai_confidence",
+                  "type": "timeseries",
+                  "label": "AI Confidence",
+                  "color": "#0D9488",
+                  "units": "%",
+                  "decimals": 1
+                }
+              ]
+            }
+          ],
+          "showTitle": false,
+          "backgroundColor": "#FFFFFF",
+          "color": "#0D9488",
+          "padding": "12px",
+          "units": "%",
+          "decimals": 1,
+          "settings": {
+            "labelPosition": "top",
+            "showIcon": true,
+            "iconSize": 36,
+            "iconSizeUnit": "px",
+            "icon": "verified",
+            "iconColor": "#0D9488",
+            "useDashedBorder": false
+          },
+          "title": "AI Confidence",
+          "dropShadow": true,
+          "borderRadius": "12px",
+          "widgetCss": "mat-card { border-left: 4px solid #0D9488; }",
+          "configMode": "basic",
+          "actions": {},
+          "enableFullscreen": true
+        },
+        "id": "kpi-ai-confidence"
+      },
+      "kpi-ai-state-code": {
+        "typeFullFqn": "system.cards.simple_card",
+        "type": "latest",
+        "sizeX": 6,
+        "sizeY": 2,
+        "config": {
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "896f8a1f-bb79-0195-8441-e99baeef964a",
+              "dataKeys": [
+                {
+                  "name": "ai_state_code",
+                  "type": "timeseries",
+                  "label": "AI State Code",
+                  "color": "#475569",
+                  "units": "",
+                  "decimals": 0
+                }
+              ]
+            }
+          ],
+          "showTitle": false,
+          "backgroundColor": "#FFFFFF",
+          "color": "#475569",
+          "padding": "12px",
+          "units": "",
+          "decimals": 0,
+          "settings": {
+            "labelPosition": "top",
+            "showIcon": true,
+            "iconSize": 36,
+            "iconSizeUnit": "px",
+            "icon": "tag",
+            "iconColor": "#475569",
+            "useDashedBorder": false
+          },
+          "title": "AI State Code",
+          "dropShadow": true,
+          "borderRadius": "12px",
+          "widgetCss": "mat-card { border-left: 4px solid #475569; }",
+          "configMode": "basic",
+          "actions": {},
+          "enableFullscreen": true
+        },
+        "id": "kpi-ai-state-code"
       }
     },
     "states": {
@@ -2228,6 +2368,24 @@
                 "sizeY": 2,
                 "row": 0,
                 "col": 10
+              },
+              "kpi-ai-state": {
+                "sizeX": 4,
+                "sizeY": 2,
+                "row": 10,
+                "col": 12
+              },
+              "kpi-ai-confidence": {
+                "sizeX": 4,
+                "sizeY": 2,
+                "row": 10,
+                "col": 16
+              },
+              "kpi-ai-state-code": {
+                "sizeX": 4,
+                "sizeY": 2,
+                "row": 10,
+                "col": 20
               }
             },
             "gridSettings": {
