@@ -1,13 +1,13 @@
 {
   "ruleChain": {
-    "name": "Temperature & Humidity Sensors",
+    "name": "Temperature & Humidity Sensors 2",
     "type": "CORE",
     "firstRuleNodeId": null,
     "root": false,
     "debugMode": false,
     "configuration": null,
     "additionalInfo": {
-      "description": "Save telemetry/attributes, auto-control Fan & Pump via RPC (with state deduplication), and sync switch state."
+      "description": "Save telemetry/attributes, auto-control Fan (temperature) & Pump (soil moisture, with hysteresis) via RPC with state deduplication, and sync switch state."
     }
   },
   "metadata": {
@@ -151,7 +151,10 @@
             "temperatureAlarmFlag",
             "temperatureAlarmThreshold",
             "humidityAlarmFlag",
-            "humidityAlarmThreshold"
+            "humidityAlarmThreshold",
+            "soilMoistureAlarmFlag",
+            "soilMoistureThreshold",
+            "soilMoistureHysteresis"
           ],
           "latestTsKeyNames": [],
           "getLatestValueWithTs": false
@@ -253,14 +256,14 @@
       },
       {
         "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
-        "name": "Has Humidity & Flag?",
+        "name": "Has Soil & Flag?",
         "debugSettings": null,
         "singletonMode": false,
         "queueName": null,
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "if (msg.humidity === undefined) return false;\nif (!(metadata.ss_humidityAlarmFlag === 'true' || metadata.ss_humidityAlarmFlag === true)) return false;\nvar minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nif (metadata.pump_state === undefined) return true;\nvar currentPump = metadata.pump_state === 'true' || metadata.pump_state === true;\nreturn turnOn !== currentPump;"
+          "jsScript": "if (msg.soil_moisture === undefined || msg.soil_moisture === null) return false;\nif (parseFloat(msg.soil_moisture) < 0) return false; // -1 = cam bien dat loi\n// Chua co attribute -> mac dinh BAT (Auto Mode van la cong tac chinh)\nif (metadata.ss_soilMoistureAlarmFlag === 'false' || metadata.ss_soilMoistureAlarmFlag === false) return false;\nvar soil = parseFloat(msg.soil_moisture);\nvar minSoil = parseFloat(metadata.ss_soilMoistureThreshold || 30);\nvar hyst = parseFloat(metadata.ss_soilMoistureHysteresis || 10);\nvar currentPump = metadata.pump_state === 'true' || metadata.pump_state === true;\nvar turnOn = currentPump ? (soil < minSoil + hyst) : (soil < minSoil);\nif (metadata.pump_state === undefined) return true;\nreturn turnOn !== currentPump;"
         },
         "additionalInfo": {
           "layoutX": 2160,
@@ -276,7 +279,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nreturn {\n    msg: {\n        method: 'setPump',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
+          "jsScript": "var soil = parseFloat(msg.soil_moisture);\nvar minSoil = parseFloat(metadata.ss_soilMoistureThreshold || 30);\nvar hyst = parseFloat(metadata.ss_soilMoistureHysteresis || 10);\nvar currentPump = metadata.pump_state === 'true' || metadata.pump_state === true;\nvar turnOn = currentPump ? (soil < minSoil + hyst) : (soil < minSoil);\nreturn {\n    msg: {\n        method: 'setPump',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,
@@ -292,7 +295,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nreturn {\n    msg: {\n        pump_state: turnOn\n    },\n    metadata: metadata,\n    msgType: 'POST_ATTRIBUTES_REQUEST'\n};"
+          "jsScript": "var soil = parseFloat(msg.soil_moisture);\nvar minSoil = parseFloat(metadata.ss_soilMoistureThreshold || 30);\nvar hyst = parseFloat(metadata.ss_soilMoistureHysteresis || 10);\nvar currentPump = metadata.pump_state === 'true' || metadata.pump_state === true;\nvar turnOn = currentPump ? (soil < minSoil + hyst) : (soil < minSoil);\nreturn {\n    msg: {\n        pump_state: turnOn\n    },\n    metadata: metadata,\n    msgType: 'POST_ATTRIBUTES_REQUEST'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,

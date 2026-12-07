@@ -1,5 +1,5 @@
 {
-  "title": "Smart Greenhouse Latest",
+  "title": "Smart Greenhouse Latest 2",
   "name": "Smart Greenhouse",
   "image": "tb-image;/api/images/system/temperature-and-humidity.jpg",
   "mobileHide": false,
@@ -295,6 +295,21 @@
                     "columnWidth": "85px",
                     "useCellStyleFunction": true,
                     "cellStyleFunction": "return { fontWeight: '600', color: value < 40 ? '#D97706' : '#0284C7' };"
+                  },
+                  "units": "%",
+                  "decimals": 0
+                },
+                {
+                  "name": "soil_moisture",
+                  "type": "timeseries",
+                  "label": "Soil",
+                  "color": "#8D6E63",
+                  "settings": {
+                    "columnWidth": "85px",
+                    "useCellStyleFunction": true,
+                    "cellStyleFunction": "if (value === null || value === undefined || value < 0) return { fontWeight: '600', color: '#94A3B8' };\nreturn { fontWeight: '600', color: value < 30 ? '#D97706' : '#8D6E63' };",
+                    "useCellContentFunction": true,
+                    "cellContentFunction": "return (value === null || value === undefined || value < 0) ? 'N/A' : Math.round(value) + ' %';"
                   },
                   "units": "%",
                   "decimals": 0
@@ -781,7 +796,7 @@
           "datasources": [
             {
               "type": "entity",
-              "entityAliasId": "12ae98c7-1ea2-52cf-64d5-763e9d993547",
+              "entityAliasId": "896f8a1f-bb79-0195-8441-e99baeef964a",
               "dataKeys": [
                 {
                   "name": "temperatureAlarmFlag",
@@ -809,7 +824,7 @@
                 {
                   "name": "humidityAlarmFlag",
                   "type": "attribute",
-                  "label": "Auto Pump / Low Hum Alert",
+                  "label": "Low Humidity Alert",
                   "settings": {
                     "dataKeyType": "server",
                     "dataKeyValueType": "booleanSwitch",
@@ -825,6 +840,42 @@
                     "dataKeyValueType": "double",
                     "isEditable": "editable",
                     "disabledOnDataKey": "humidityAlarmFlag",
+                    "appearance": "outline",
+                    "step": 1
+                  }
+                },
+                {
+                  "name": "soilMoistureAlarmFlag",
+                  "type": "attribute",
+                  "label": "Auto Pump / Dry Soil",
+                  "settings": {
+                    "dataKeyType": "server",
+                    "dataKeyValueType": "booleanSwitch",
+                    "isEditable": "editable"
+                  }
+                },
+                {
+                  "name": "soilMoistureThreshold",
+                  "type": "attribute",
+                  "label": "Pump ON below Soil (%)",
+                  "settings": {
+                    "dataKeyType": "server",
+                    "dataKeyValueType": "double",
+                    "isEditable": "editable",
+                    "disabledOnDataKey": "soilMoistureAlarmFlag",
+                    "appearance": "outline",
+                    "step": 1
+                  }
+                },
+                {
+                  "name": "soilMoistureHysteresis",
+                  "type": "attribute",
+                  "label": "Pump OFF at Threshold + (%)",
+                  "settings": {
+                    "dataKeyType": "server",
+                    "dataKeyValueType": "double",
+                    "isEditable": "editable",
+                    "disabledOnDataKey": "soilMoistureAlarmFlag",
                     "appearance": "outline",
                     "step": 1
                   }
@@ -1814,6 +1865,295 @@
         "row": 0,
         "col": 0,
         "id": "0591fe30-1273-5b53-00f7-97e489c436bc"
+      },
+      "kpi-soil-avg": {
+        "typeFullFqn": "system.cards.simple_card",
+        "type": "latest",
+        "sizeX": 6,
+        "sizeY": 2,
+        "config": {
+          "datasources": [
+            {
+              "type": "device",
+              "deviceId": "aaf5a1a0-f23c-11f1-8f3c-9d5fb269b645",
+              "entityAliasId": "896f8a1f-bb79-0195-8441-e99baeef964a",
+              "dataKeys": [
+                {
+                  "name": "soil_moisture",
+                  "type": "timeseries",
+                  "label": "Soil Moisture",
+                  "color": "#8D6E63",
+                  "units": "%",
+                  "decimals": 0
+                }
+              ],
+              "alarmFilterConfig": {
+                "statusList": [
+                  "ACTIVE"
+                ]
+              }
+            }
+          ],
+          "showTitle": false,
+          "backgroundColor": "#FFFFFF",
+          "color": "#0284C7",
+          "padding": "12px",
+          "units": "%",
+          "decimals": 0,
+          "settings": {
+            "labelPosition": "top",
+            "showIcon": true,
+            "iconSize": 36,
+            "iconSizeUnit": "px",
+            "icon": "water_drop",
+            "iconColor": "#0284C7",
+            "useDashedBorder": false
+          },
+          "title": "Soil Moisture",
+          "dropShadow": true,
+          "borderRadius": "12px",
+          "widgetCss": "mat-card { border-left: 4px solid #0284C7; }",
+          "configMode": "basic",
+          "actions": {},
+          "enableFullscreen": true
+        },
+        "id": "kpi-soil-avg"
+      },
+      "gauge-soil-detail": {
+        "typeFullFqn": "system.analogue_gauges.radial_gauge_canvas_gauges",
+        "type": "latest",
+        "sizeX": 4,
+        "sizeY": 4,
+        "config": {
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "12ae98c7-1ea2-52cf-64d5-763e9d993547",
+              "dataKeys": [
+                {
+                  "name": "soil_moisture",
+                  "type": "timeseries",
+                  "label": "Soil Moisture",
+                  "color": "#8D6E63",
+                  "units": "%",
+                  "decimals": 0
+                }
+              ]
+            }
+          ],
+          "showTitle": true,
+          "title": "Soil Moisture",
+          "backgroundColor": "#FFFFFF",
+          "padding": "8px",
+          "borderRadius": "12px",
+          "dropShadow": true,
+          "settings": {
+            "minValue": 0,
+            "maxValue": 100,
+            "unitTitle": "% RH",
+            "showUnitTitle": true,
+            "colorPlate": "#FFFFFF",
+            "colorMajorTicks": "#64748B",
+            "colorMinorTicks": "#94A3B8",
+            "colorNumbers": "#1E293B",
+            "colorNeedle": "#0284C7",
+            "colorNeedleEnd": "#0369A1",
+            "highlights": [
+              {
+                "from": 0,
+                "to": 40,
+                "color": "rgba(245, 158, 11, 0.4)"
+              },
+              {
+                "from": 40,
+                "to": 80,
+                "color": "rgba(16, 185, 129, 0.35)"
+              },
+              {
+                "from": 80,
+                "to": 100,
+                "color": "rgba(2, 132, 199, 0.4)"
+              }
+            ],
+            "animationDuration": 500
+          },
+          "titleFont": {
+            "size": 20,
+            "sizeUnit": "px",
+            "family": null,
+            "weight": null,
+            "style": null
+          },
+          "titleColor": "#048AD3",
+          "showTitleIcon": true,
+          "titleTooltip": "",
+          "enableFullscreen": true,
+          "widgetStyle": {},
+          "widgetCss": "",
+          "titleStyle": {
+            "fontSize": "16px",
+            "fontWeight": 400
+          },
+          "pageSize": 1024,
+          "noDataDisplayMessage": "",
+          "titleIcon": "water_drop",
+          "iconColor": "rgb(4, 138, 211)",
+          "iconSize": "20px"
+        },
+        "id": "gauge-soil-detail"
+      },
+      "5011d0e1-7c3a-4b8e-9f21-a6c4d2e8b301": {
+        "typeFullFqn": "system.charts.basic_timeseries",
+        "type": "timeseries",
+        "sizeX": 16,
+        "sizeY": 6,
+        "config": {
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "12ae98c7-1ea2-52cf-64d5-763e9d993547",
+              "dataKeys": [
+                {
+                  "name": "soil_moisture",
+                  "type": "timeseries",
+                  "label": "Soil Moisture",
+                  "color": "#8D6E63",
+                  "settings": {
+                    "hideDataByDefault": false,
+                    "disableDataHiding": false,
+                    "removeFromLegend": false,
+                    "excludeFromStacking": false,
+                    "showLines": true,
+                    "lineWidth": 2,
+                    "fillLines": true,
+                    "fillLinesOpacity": 0.4,
+                    "showPoints": false,
+                    "tooltipValueFormatter": "",
+                    "showSeparateAxis": false,
+                    "axisTitle": "",
+                    "axisMin": null,
+                    "axisMax": null,
+                    "axisPosition": "left",
+                    "axisTickSize": null,
+                    "axisTickDecimals": null,
+                    "axisTicksFormatter": "",
+                    "comparisonSettings": {
+                      "showValuesForComparison": true,
+                      "comparisonValuesLabel": "",
+                      "color": ""
+                    },
+                    "thresholds": [
+                      {
+                        "thresholdValueSource": "entityAttribute",
+                        "thresholdEntityAlias": "Sensor",
+                        "thresholdAttribute": "soilMoistureThreshold",
+                        "lineWidth": 3,
+                        "color": "#F44336"
+                      }
+                    ]
+                  },
+                  "units": "%",
+                  "decimals": 0,
+                  "aggregationType": null,
+                  "funcBody": null,
+                  "usePostProcessing": null,
+                  "postFuncBody": null
+                }
+              ]
+            }
+          ],
+          "showTitle": true,
+          "title": "Soil Moisture History",
+          "showTitleIcon": true,
+          "titleIcon": "water_drop",
+          "iconColor": "#0284C7",
+          "backgroundColor": "#FFFFFF",
+          "padding": "12px",
+          "borderRadius": "12px",
+          "dropShadow": true,
+          "enableFullscreen": true,
+          "enableDataExport": true,
+          "settings": {
+            "stack": false,
+            "enableSelection": true,
+            "fontSize": 10,
+            "fontColor": "#545454",
+            "showTooltip": true,
+            "tooltipIndividual": false,
+            "tooltipCumulative": false,
+            "hideZeros": false,
+            "tooltipValueFormatter": "",
+            "grid": {
+              "verticalLines": true,
+              "horizontalLines": true,
+              "outlineWidth": 1,
+              "color": "#545454",
+              "backgroundColor": null,
+              "tickColor": "#E2E8F0"
+            },
+            "xaxis": {
+              "title": "Time",
+              "showLabels": true,
+              "color": "#435B63"
+            },
+            "yaxis": {
+              "min": 10,
+              "max": 70,
+              "title": "Humidity Percent",
+              "showLabels": true,
+              "color": "#435B63",
+              "tickSize": null,
+              "tickDecimals": 0,
+              "ticksFormatter": ""
+            },
+            "shadowSize": 4,
+            "smoothLines": true,
+            "thresholdsLineWidth": null,
+            "comparisonEnabled": false,
+            "showLegend": false,
+            "customLegendEnabled": false,
+            "legendConfig": {
+              "direction": "column",
+              "position": "bottom",
+              "sortDataKeys": false,
+              "showMin": false,
+              "showMax": false,
+              "showAvg": true,
+              "showTotal": false,
+              "showLatest": false,
+              "valueFormat": null
+            }
+          },
+          "configMode": "advanced",
+          "useDashboardTimewindow": false,
+          "actions": {},
+          "titleFont": null,
+          "titleColor": "#048AD3",
+          "color": null,
+          "iconSize": "24px",
+          "titleTooltip": "",
+          "widgetStyle": {},
+          "widgetCss": "",
+          "titleStyle": {
+            "fontSize": "16px",
+            "fontWeight": 400
+          },
+          "pageSize": 1024,
+          "noDataDisplayMessage": "",
+          "displayTimewindow": true,
+          "timewindow": {
+            "selectedTab": 0,
+            "realtime": {
+              "realtimeType": 0,
+              "interval": 5000,
+              "timewindowMs": 600000
+            },
+            "aggregation": {
+              "type": "AVG"
+            }
+          }
+        },
+        "id": "5011d0e1-7c3a-4b8e-9f21-a6c4d2e8b301"
       }
     },
     "states": {
@@ -1824,28 +2164,28 @@
           "main": {
             "widgets": {
               "kpi-temp-avg": {
-                "sizeX": 6,
+                "sizeX": 5,
                 "sizeY": 2,
                 "row": 0,
                 "col": 0
               },
               "kpi-hum-avg": {
-                "sizeX": 6,
+                "sizeX": 5,
                 "sizeY": 2,
                 "row": 0,
-                "col": 6
+                "col": 5
               },
               "kpi-sensor-count": {
-                "sizeX": 6,
+                "sizeX": 4,
                 "sizeY": 2,
                 "row": 0,
-                "col": 12
+                "col": 15
               },
               "kpi-alarm-count": {
-                "sizeX": 6,
+                "sizeX": 5,
                 "sizeY": 2,
                 "row": 0,
-                "col": 18
+                "col": 19
               },
               "f33c746c-0dfc-c212-395b-b448c8a17209": {
                 "sizeX": 12,
@@ -1882,6 +2222,12 @@
                 "sizeY": 2,
                 "row": 8,
                 "col": 20
+              },
+              "kpi-soil-avg": {
+                "sizeX": 5,
+                "sizeY": 2,
+                "row": 0,
+                "col": 10
               }
             },
             "gridSettings": {
@@ -1930,34 +2276,46 @@
           "main": {
             "widgets": {
               "gauge-temp-detail": {
-                "sizeX": 5,
+                "sizeX": 4,
                 "sizeY": 4,
                 "row": 0,
                 "col": 0
               },
               "gauge-hum-detail": {
-                "sizeX": 5,
+                "sizeX": 4,
                 "sizeY": 4,
                 "row": 0,
-                "col": 5
+                "col": 4
               },
               "c4631f94-2db3-523b-4d09-2a1a0a75d93f": {
-                "sizeX": 10,
+                "sizeX": 12,
                 "sizeY": 8,
                 "row": 4,
                 "col": 0
               },
               "ba877b7f-f963-7608-931d-a85081d09902": {
-                "sizeX": 14,
-                "sizeY": 6,
+                "sizeX": 12,
+                "sizeY": 4,
                 "row": 0,
-                "col": 10
+                "col": 12
               },
               "0832398f-3785-b200-f89b-d0426d53205d": {
-                "sizeX": 14,
-                "sizeY": 6,
-                "row": 6,
-                "col": 10
+                "sizeX": 12,
+                "sizeY": 4,
+                "row": 4,
+                "col": 12
+              },
+              "gauge-soil-detail": {
+                "sizeX": 4,
+                "sizeY": 4,
+                "row": 0,
+                "col": 8
+              },
+              "5011d0e1-7c3a-4b8e-9f21-a6c4d2e8b301": {
+                "sizeX": 12,
+                "sizeY": 4,
+                "row": 8,
+                "col": 12
               }
             },
             "gridSettings": {
