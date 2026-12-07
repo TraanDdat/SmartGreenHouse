@@ -12,9 +12,13 @@
 
 extern Preferences preferences;
 extern String savedMqtt;
+extern bool currentPumpState;
+extern bool currentFanState;
+extern volatile bool pendingNodeControl;
 
 const int OTA_SERVER_PORT = 8000;
 const char* MQTT_STATUS_TOPIC = "esp/central/ota_status";
+const char* MQTT_TOPIC_SUB    = "esp/central/control";
 bool isPendingVerify = false;
 unsigned long bootStartTime = 0;
 volatile bool triggerHttpOta = false;
@@ -214,8 +218,28 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     for (unsigned int i = 0; i < length; i++) msg += (char)payload[i];
     msg.trim();
 
-    if (String(topic) == MQTT_CMD_TOPIC && msg == "OTA_UPDATE") {
+    if (strcmp(topic, MQTT_CMD_TOPIC) == 0 && msg == "OTA_UPDATE") {
         triggerHttpOta = true;
+        return;
+    }
+
+    if (strcmp(topic, MQTT_TOPIC_SUB) == 0) {
+        Serial.printf("[Local MQTT -> Central] %s: %s\n", topic, msg.c_str());
+        JsonDocument doc;
+        DeserializationError err = deserializeJson(doc, payload, length);
+        if (err) {
+            Serial.printf("[Local MQTT] Loi parse JSON: %s\n", err.c_str());
+            return;
+        }
+
+        if (doc["pump"].is<bool>()) {
+            currentPumpState = doc["pump"].as<bool>();
+            pendingNodeControl = true;
+        }
+        if (doc["fan"].is<bool>()) {
+            currentFanState = doc["fan"].as<bool>();
+            pendingNodeControl = true;
+        }
     }
 }
 void tryReconnectMqttNonBlocking() {
@@ -231,6 +255,7 @@ void tryReconnectMqttNonBlocking() {
     if (mqttClient.connect(clientId.c_str())) {
         Serial.println("[MQTT] Connected to MQTT Broker!");
         mqttClient.subscribe(MQTT_CMD_TOPIC);
+        mqttClient.subscribe(MQTT_TOPIC_SUB);
         preferences.begin("wifi-cfg", false);
         bool didRollback = preferences.getBool("did_rollback", false);
         if (didRollback) {

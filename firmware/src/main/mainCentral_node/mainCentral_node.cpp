@@ -11,6 +11,8 @@
 #include <mbedtls/sha256.h>
 #include <esp_partition.h>
 #include "common.h"
+#include "../../../include/centralNode/tinyml_engine.h"
+TinyMlEngine aiEngine;
 
 #define ENABLE_TEST 0
 
@@ -65,7 +67,6 @@ void dispatchControlToSensorNode(bool pump, bool fan) {
 void onCoreIotMessage(char* topic, byte* payload, unsigned int length) {
     String topicStr = String(topic);
 
-    // Xử lý lệnh RPC từ CoreIOT: v1/devices/me/rpc/request/{request_id}
     if (topicStr.startsWith("v1/devices/me/rpc/request/")) {
         String requestId = topicStr.substring(strlen("v1/devices/me/rpc/request/"));
         String responseTopic = "v1/devices/me/rpc/response/" + requestId;
@@ -82,7 +83,6 @@ void onCoreIotMessage(char* topic, byte* payload, unsigned int length) {
             currentPumpState = targetState;
             pendingNodeControl = true;
 
-            // Phản hồi Two-Way RPC ngay cho CoreIOT
             JsonDocument resDoc;
             resDoc["pump_state"] = currentPumpState;
             char resBuf[64];
@@ -102,45 +102,58 @@ void onCoreIotMessage(char* topic, byte* payload, unsigned int length) {
     }
 }
 
-void tryReconnectCoreIotNonBlocking() {
-    static TickType_t lastAttempt = 0;
-    TickType_t now = xTaskGetTickCount();
-    if ((now - lastAttempt) < pdMS_TO_TICKS(5000)) {
-        return;
-    }
-    lastAttempt = now;
+// void tryReconnectCoreIotNonBlocking() {
+//     static TickType_t lastAttempt = 0;
+//     TickType_t now = xTaskGetTickCount();
+//     if ((now - lastAttempt) < pdMS_TO_TICKS(5000)) {
+//         return;
+//     }
+//     lastAttempt = now;
 
-    if (coreIotClient.connect("ESP32_Central_CoreIOT", COREIOT_TOKEN, NULL)) {
-        Serial.println("[CoreIOT] Da ket noi Cloud MQTT!");
-        coreIotClient.subscribe("v1/devices/me/rpc/request/+");
-    }
-}
+//     if (coreIotClient.connect("ESP32_Central_CoreIOT", COREIOT_TOKEN, NULL)) {
+//         Serial.println("[CoreIOT] Da ket noi Cloud MQTT!");
+//         coreIotClient.subscribe("v1/devices/me/rpc/request/+");
+//     }
+// }
 
 #if ENABLE_TEST
-// Test
 void sendSimulatedTelemetry(char* jsonBuffer, size_t bufferSize) {
     static TickType_t lastSimTick = 0;
     static uint32_t fakePacketId = 1;
+    static int step = 0;
     TickType_t now = xTaskGetTickCount();
 
-    if ((now - lastSimTick) < pdMS_TO_TICKS(3000)) {
-        return;
-    }
+    if ((now - lastSimTick) < pdMS_TO_TICKS(5000)) return;
     lastSimTick = now;
+    if (!mqttClient.connected()) return;
 
-    if (!mqttClient.connected()) {
-        return;
-    }
+    // Kịch bản 3 giai đoạn: Bình thường -> Khô đất -> Khô nóng
+    float simT[] = {27.0f, 29.0f, 38.0f};
+    float simH[] = {68.0f, 52.0f, 35.0f};
+    float simS[] = {60.0f, 28.0f, 18.0f};
+
+    float t = simT[step % 3];
+    float h = simH[step % 3];
+    float s = simS[step % 3];
+    step++;
+
+    AiInferenceResult aiRes = aiEngine.predict(t, h, s);
 
     JsonDocument doc;
-    doc["sensor_mac"]  = "AA:BB:CC:11:22:33";
-    doc["packet_id"]   = fakePacketId++;
-    doc["temperature"] = round(random(2400, 3400)) / 100.0;
-    doc["humidity"]    = round(random(5500, 8500)) / 100.0;
+    doc["sensor_mac"]    = "AA:BB:CC:11:22:33";
+    doc["packet_id"]     = fakePacketId++;
+    doc["temperature"]   = t;
+    doc["humidity"]      = h;
+    doc["soil_moisture"] = s;
+    doc["pump_state"]    = currentPumpState;
+    doc["fan_state"]     = currentFanState;
+    doc["ai_state_code"] = aiRes.stateCode;
+    doc["ai_state"]      = aiRes.stateText;
+    doc["ai_confidence"] = aiRes.confidence;
 
     size_t len = serializeJson(doc, jsonBuffer, bufferSize);
     if (mqttClient.publish(MQTT_TOPIC, jsonBuffer, len)) {
-        Serial.printf("[SIM -> MQTT] %s\n", jsonBuffer);
+        Serial.printf("[SIM + AI -> PC] %s\n", jsonBuffer);
     }
 }
 #endif
@@ -166,11 +179,11 @@ void gatewayTask(void* pvParameters) {
             } else {
                 mqttClient.loop();
             }
-            if (!coreIotClient.connected()) {
-                tryReconnectCoreIotNonBlocking();
-            } else {
-                coreIotClient.loop();
-            }
+            // if (!coreIotClient.connected()) {
+            //     tryReconnectCoreIotNonBlocking();
+            // } else {
+            //     coreIotClient.loop();
+            // }
         }
         if (pendingNodeControl) {
             pendingNodeControl = false;
@@ -186,6 +199,11 @@ void gatewayTask(void* pvParameters) {
 
             currentPumpState = rxPacket.payload.pumpState;
             currentFanState  = rxPacket.payload.fanState;
+            AiInferenceResult aiRes = aiEngine.predict(
+                rxPacket.payload.temperature,
+                rxPacket.payload.humidity,
+                rxPacket.payload.soilMoisture
+            );
             if (mqttClient.connected()) {
                 snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
                          rxPacket.src_mac[0], rxPacket.src_mac[1], rxPacket.src_mac[2],
@@ -200,25 +218,29 @@ void gatewayTask(void* pvParameters) {
                 doc["pump_state"]    = rxPacket.payload.pumpState;
                 doc["fan_state"]     = rxPacket.payload.fanState;
 
+                doc["ai_state_code"] = aiRes.stateCode;
+                doc["ai_state"]      = aiRes.stateText;
+                doc["ai_confidence"] = aiRes.confidence;
+
                 size_t len = serializeJson(doc, jsonBuffer, sizeof(jsonBuffer));
                 if (mqttClient.publish(MQTT_TOPIC, jsonBuffer, len)) {
                     Serial.printf("[ESP Central -> PC] %s\n", jsonBuffer);
                 }
             }
-            if (coreIotClient.connected()) {
-                JsonDocument coreDoc;
-                coreDoc["temperature"]   = rxPacket.payload.temperature;
-                coreDoc["humidity"]      = rxPacket.payload.humidity;
-                coreDoc["soil_moisture"] = rxPacket.payload.soilMoisture;
-                coreDoc["pump_state"]    = rxPacket.payload.pumpState;
-                coreDoc["fan_state"]     = rxPacket.payload.fanState;
+            // if (coreIotClient.connected()) {
+            //     JsonDocument coreDoc;
+            //     coreDoc["temperature"]   = rxPacket.payload.temperature;
+            //     coreDoc["humidity"]      = rxPacket.payload.humidity;
+            //     coreDoc["soil_moisture"] = rxPacket.payload.soilMoisture;
+            //     coreDoc["pump_state"]    = rxPacket.payload.pumpState;
+            //     coreDoc["fan_state"]     = rxPacket.payload.fanState;
 
-                char coreBuf[256];
-                size_t coreLen = serializeJson(coreDoc, coreBuf, sizeof(coreBuf));
-                if (coreIotClient.publish("esp/telemetry", coreBuf, coreLen)) {
-                    Serial.printf("[ESP Central -> CoreIOT] %s\n", coreBuf);
-                }
-            }
+            //     char coreBuf[256];
+            //     size_t coreLen = serializeJson(coreDoc, coreBuf, sizeof(coreBuf));
+            //     if (coreIotClient.publish("esp/telemetry", coreBuf, coreLen)) {
+            //         Serial.printf("[ESP Central -> CoreIOT] %s\n", coreBuf);
+            //     }
+            // }
         }
 
 #if ENABLE_TEST
@@ -230,6 +252,7 @@ void gatewayTask(void* pvParameters) {
 void setup() {
     Serial.begin(BAUDRATE);
     pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
+    aiEngine.begin();
     delay(2000);
     checkOtaVerificationStatus();
     setupWiFi();
@@ -237,14 +260,13 @@ void setup() {
     if (!espnowInit(true)) {
         return;
     }
-
     mqttClient.setServer(savedMqtt.c_str(), MQTT_PORT);
     mqttClient.setCallback(onMqttMessage);
     mqttClient.setBufferSize(512);
 
-    coreIotClient.setServer(COREIOT_HOST, COREIOT_PORT);
-    coreIotClient.setCallback(onCoreIotMessage);
-    coreIotClient.setBufferSize(512);
+    // coreIotClient.setServer(COREIOT_HOST, COREIOT_PORT);
+    // coreIotClient.setCallback(onCoreIotMessage);
+    // coreIotClient.setBufferSize(512);
 
     xTaskCreatePinnedToCore(gatewayTask, "Gateway_Task", 8192, nullptr, 2, nullptr, 1);
 }
