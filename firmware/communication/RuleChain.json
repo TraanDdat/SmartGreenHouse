@@ -1,13 +1,13 @@
 {
   "ruleChain": {
-    "name": "Temperature & Humidity Sensors Auto Control",
+    "name": "Temperature & Humidity Sensors",
     "type": "CORE",
     "firstRuleNodeId": null,
     "root": false,
     "debugMode": false,
     "configuration": null,
     "additionalInfo": {
-      "description": "Save telemetry/attributes, auto-control Fan & Pump via RPC, and sync switch state via Shared Attributes."
+      "description": "Save telemetry/attributes, auto-control Fan & Pump via RPC (with state deduplication), and sync switch state."
     }
   },
   "metadata": {
@@ -162,32 +162,8 @@
         }
       },
       {
-        "type": "org.thingsboard.rule.engine.transform.TbChangeOriginatorNode",
-        "name": "Switch to Controller Device",
-        "debugSettings": null,
-        "singletonMode": false,
-        "queueName": null,
-        "configurationVersion": 0,
-        "configuration": {
-          "originatorSource": "ENTITY",
-          "entityType": "DEVICE",
-          "entityNamePattern": "TEN_THIET_BI_CONTROLLER",
-          "relationsQuery": {
-            "direction": "FROM",
-            "maxLevel": 1,
-            "filters": [],
-            "fetchLastLevelOnly": false
-          }
-        },
-        "additionalInfo": {
-          "description": "Thay TEN_THIET_BI_CONTROLLER bang Device Name cua bo dieu khien",
-          "layoutX": 1320,
-          "layoutY": 240
-        }
-      },
-      {
         "type": "org.thingsboard.rule.engine.metadata.TbGetAttributesNode",
-        "name": "Check Auto Mode",
+        "name": "Check Auto Mode & Device State",
         "debugSettings": null,
         "singletonMode": false,
         "queueName": null,
@@ -200,7 +176,10 @@
           "serverAttributeNames": [
             "autoMode"
           ],
-          "latestTsKeyNames": [],
+          "latestTsKeyNames": [
+            "pump_state",
+            "fan_state"
+          ],
           "getLatestValueWithTs": false
         },
         "additionalInfo": {
@@ -249,7 +228,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 35);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nreturn {\n    msg: {\n        method: 'setFan',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
+          "jsScript": "var maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 35);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nvar currentFan = metadata.fan_state === 'true' || metadata.fan_state === true;\n\nif (metadata.fan_state !== undefined && turnOn === currentFan) {\n    return null;\n}\n\nreturn {\n    msg: {\n        method: 'setFan',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,
@@ -265,7 +244,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 35);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nreturn {\n    msg: {\n        fanState: turnOn\n    },\n    metadata: metadata,\n    msgType: 'POST_ATTRIBUTES_REQUEST'\n};"
+          "jsScript": "var maxTemp = parseFloat(metadata.ss_temperatureAlarmThreshold || 35);\nvar turnOn = parseFloat(msg.temperature) > maxTemp;\nreturn {\n    msg: {\n        fan_state: turnOn\n    },\n    metadata: metadata,\n    msgType: 'POST_ATTRIBUTES_REQUEST'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,
@@ -297,7 +276,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nreturn {\n    msg: {\n        method: 'setPump',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
+          "jsScript": "var minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nvar currentPump = metadata.pump_state === 'true' || metadata.pump_state === true;\n\nif (metadata.pump_state !== undefined && turnOn === currentPump) {\n    return null;\n}\n\nreturn {\n    msg: {\n        method: 'setPump',\n        params: turnOn\n    },\n    metadata: metadata,\n    msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,
@@ -313,7 +292,7 @@
         "configurationVersion": 0,
         "configuration": {
           "scriptLang": "JS",
-          "jsScript": "var minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nreturn {\n    msg: {\n        pumpState: turnOn\n    },\n    metadata: metadata,\n    msgType: 'POST_ATTRIBUTES_REQUEST'\n};"
+          "jsScript": "var minHum = parseFloat(metadata.ss_humidityAlarmThreshold || 45);\nvar turnOn = parseFloat(msg.humidity) < minHum;\nreturn {\n    msg: {\n        pump_state: turnOn\n    },\n    metadata: metadata,\n    msgType: 'POST_ATTRIBUTES_REQUEST'\n};"
         },
         "additionalInfo": {
           "layoutX": 2440,
@@ -358,26 +337,101 @@
       }
     ],
     "connections": [
-      { "fromIndex": 0, "toIndex": 1, "type": "Success" },
-      { "fromIndex": 1, "toIndex": 2, "type": "Post attributes" },
-      { "fromIndex": 1, "toIndex": 3, "type": "Post telemetry" },
-      { "fromIndex": 1, "toIndex": 4, "type": "RPC Request from Device" },
-      { "fromIndex": 1, "toIndex": 5, "type": "Other" },
-      { "fromIndex": 1, "toIndex": 6, "type": "RPC Request to Device" },
-      { "fromIndex": 3, "toIndex": 7, "type": "Success" },
-      { "fromIndex": 7, "toIndex": 8, "type": "Success" },
-      { "fromIndex": 8, "toIndex": 9, "type": "Success" },
-      { "fromIndex": 9, "toIndex": 10, "type": "Success" },
-      { "fromIndex": 10, "toIndex": 11, "type": "True" },
-      { "fromIndex": 10, "toIndex": 14, "type": "True" },
-      { "fromIndex": 11, "toIndex": 12, "type": "True" },
-      { "fromIndex": 11, "toIndex": 13, "type": "True" },
-      { "fromIndex": 14, "toIndex": 15, "type": "True" },
-      { "fromIndex": 14, "toIndex": 16, "type": "True" },
-      { "fromIndex": 12, "toIndex": 17, "type": "Success" },
-      { "fromIndex": 15, "toIndex": 17, "type": "Success" },
-      { "fromIndex": 13, "toIndex": 18, "type": "Success" },
-      { "fromIndex": 16, "toIndex": 18, "type": "Success" }
+      {
+        "fromIndex": 0,
+        "toIndex": 1,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 2,
+        "type": "Post attributes"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 3,
+        "type": "Post telemetry"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 4,
+        "type": "RPC Request from Device"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 5,
+        "type": "Other"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 6,
+        "type": "RPC Request to Device"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 7,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 7,
+        "toIndex": 8,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 8,
+        "toIndex": 9,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 9,
+        "toIndex": 10,
+        "type": "True"
+      },
+      {
+        "fromIndex": 9,
+        "toIndex": 13,
+        "type": "True"
+      },
+      {
+        "fromIndex": 10,
+        "toIndex": 11,
+        "type": "True"
+      },
+      {
+        "fromIndex": 10,
+        "toIndex": 12,
+        "type": "True"
+      },
+      {
+        "fromIndex": 11,
+        "toIndex": 16,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 12,
+        "toIndex": 17,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 13,
+        "toIndex": 14,
+        "type": "True"
+      },
+      {
+        "fromIndex": 13,
+        "toIndex": 15,
+        "type": "True"
+      },
+      {
+        "fromIndex": 14,
+        "toIndex": 16,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 15,
+        "toIndex": 17,
+        "type": "Success"
+      }
     ],
     "ruleChainConnections": null
   }

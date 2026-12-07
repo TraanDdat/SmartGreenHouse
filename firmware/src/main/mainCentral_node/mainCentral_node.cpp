@@ -12,6 +12,7 @@
 #include <esp_partition.h>
 #include "common.h"
 #include "../../../include/centralNode/tinyml_engine.h"
+
 TinyMlEngine aiEngine;
 
 #define ENABLE_TEST 0
@@ -35,7 +36,9 @@ const int   MQTT_PORT     = 1883;
 const char* MQTT_TOPIC    = "esp/central/sensors";
 const char* COREIOT_HOST  = "app.coreiot.io";
 const int   COREIOT_PORT  = 1883;
+// Token DÀNH RIÊNG cho ESP32 Central (không dùng chung với script Python trên PC)
 const char* COREIOT_TOKEN = "uj8vx5jhfidd61imm3k8";
+
 uint8_t sensorNodeMac[6] = {0x80, 0xB5, 0x4E, 0xDE, 0xEE, 0xB8};
 bool hasLearnedNodeMac = false;
 
@@ -44,6 +47,7 @@ Preferences preferences;
 bool currentPumpState = false;
 bool currentFanState  = false;
 volatile bool pendingNodeControl = false;
+unsigned long ignoreNodeStateUntil = 0; // Thời điểm cho phép đồng bộ lại trạng thái từ Sensor Node
 
 void dispatchControlToSensorNode(bool pump, bool fan) {
     uint8_t ch = WiFi.channel();
@@ -55,7 +59,6 @@ void dispatchControlToSensorNode(bool pump, bool fan) {
     cmdPacket.pumpState    = pump;
     cmdPacket.fanState     = fan;
 
-    // Dùng espnowSendWithAck hoặc espnowSend tùy theo cách Sensor Node phản hồi ACK
     if (espnowSend(sensorNodeMac, cmdPacket)) {
         Serial.printf("[Central -> Sensor Node] Gui lenh Pump: %s | Fan: %s (Kenh %d)\n",
                       pump ? "ON" : "OFF", fan ? "ON" : "OFF", ch);
@@ -77,44 +80,55 @@ void onCoreIotMessage(char* topic, byte* payload, unsigned int length) {
         }
 
         const char* method = doc["method"];
-        bool targetState   = doc["params"] | false;
+        bool targetState = false;
+
+        // Hỗ trợ cả params dạng boolean (true/false) lẫn object ({"state": true})
+        if (doc["params"].is<bool>()) {
+            targetState = doc["params"].as<bool>();
+        } else if (doc["params"].is<JsonObject>()) {
+            targetState = doc["params"]["state"] | (doc["params"]["enabled"] | false);
+        }
 
         if (method && strcmp(method, "setPump") == 0) {
             currentPumpState = targetState;
             pendingNodeControl = true;
+            ignoreNodeStateUntil = millis() + 3000; // Chặn gói tin cũ ghi đè trong 3s
 
             JsonDocument resDoc;
             resDoc["pump_state"] = currentPumpState;
             char resBuf[64];
             serializeJson(resDoc, resBuf);
             coreIotClient.publish(responseTopic.c_str(), resBuf);
+            Serial.printf("[CoreIOT RPC] Nhan lenh setPump -> %s\n", currentPumpState ? "ON" : "OFF");
         }
         else if (method && strcmp(method, "setFan") == 0) {
             currentFanState = targetState;
             pendingNodeControl = true;
+            ignoreNodeStateUntil = millis() + 3000; // Chặn gói tin cũ ghi đè trong 3s
 
             JsonDocument resDoc;
             resDoc["fan_state"] = currentFanState;
             char resBuf[64];
             serializeJson(resDoc, resBuf);
             coreIotClient.publish(responseTopic.c_str(), resBuf);
+            Serial.printf("[CoreIOT RPC] Nhan lenh setFan -> %s\n", currentFanState ? "ON" : "OFF");
         }
     }
 }
 
-// void tryReconnectCoreIotNonBlocking() {
-//     static TickType_t lastAttempt = 0;
-//     TickType_t now = xTaskGetTickCount();
-//     if ((now - lastAttempt) < pdMS_TO_TICKS(5000)) {
-//         return;
-//     }
-//     lastAttempt = now;
+void tryReconnectCoreIotNonBlocking() {
+    static TickType_t lastAttempt = 0;
+    TickType_t now = xTaskGetTickCount();
+    if ((now - lastAttempt) < pdMS_TO_TICKS(5000)) {
+        return;
+    }
+    lastAttempt = now;
 
-//     if (coreIotClient.connect("ESP32_Central_CoreIOT", COREIOT_TOKEN, NULL)) {
-//         Serial.println("[CoreIOT] Da ket noi Cloud MQTT!");
-//         coreIotClient.subscribe("v1/devices/me/rpc/request/+");
-//     }
-// }
+    if (coreIotClient.connect("ESP32_Central_CoreIOT", COREIOT_TOKEN, NULL)) {
+        Serial.println("[CoreIOT] Da ket noi Cloud MQTT!");
+        coreIotClient.subscribe("v1/devices/me/rpc/request/+");
+    }
+}
 
 #if ENABLE_TEST
 void sendSimulatedTelemetry(char* jsonBuffer, size_t bufferSize) {
@@ -127,7 +141,6 @@ void sendSimulatedTelemetry(char* jsonBuffer, size_t bufferSize) {
     lastSimTick = now;
     if (!mqttClient.connected()) return;
 
-    // Kịch bản 3 giai đoạn: Bình thường -> Khô đất -> Khô nóng
     float simT[] = {27.0f, 29.0f, 38.0f};
     float simH[] = {68.0f, 52.0f, 35.0f};
     float simS[] = {60.0f, 28.0f, 18.0f};
@@ -173,23 +186,28 @@ void gatewayTask(void* pvParameters) {
             triggerHttpOta = false;
             executePullOta();
         }
+
         if (WiFi.status() == WL_CONNECTED) {
             if (!mqttClient.connected()) {
                 tryReconnectMqttNonBlocking();
             } else {
                 mqttClient.loop();
             }
-            // if (!coreIotClient.connected()) {
-            //     tryReconnectCoreIotNonBlocking();
-            // } else {
-            //     coreIotClient.loop();
-            // }
+
+            if (!coreIotClient.connected()) {
+                tryReconnectCoreIotNonBlocking();
+            } else {
+                coreIotClient.loop();
+            }
         }
+
+        // Ưu tiên gửi lệnh điều khiển xuống Sensor Node ngay lập tức
         if (pendingNodeControl) {
             pendingNodeControl = false;
             dispatchControlToSensorNode(currentPumpState, currentFanState);
         }
-        if (espnowReceive(&rxPacket, pdMS_TO_TICKS(20))) {
+
+        if (espnowReceive(&rxPacket, pdMS_TO_TICKS(10))) {
             memcpy(sensorNodeMac, rxPacket.src_mac, 6);
             hasLearnedNodeMac = true;
 
@@ -197,26 +215,32 @@ void gatewayTask(void* pvParameters) {
             ackMsg.packetId = rxPacket.payload.packetId;
             espnowSend(rxPacket.src_mac, ackMsg);
 
-            currentPumpState = rxPacket.payload.pumpState;
-            currentFanState  = rxPacket.payload.fanState;
+            // Chỉ đồng bộ trạng thái từ Sensor Node khi không có lệnh RPC đang chờ phản hồi
+            if (!pendingNodeControl && (long)(millis() - ignoreNodeStateUntil) >= 0) {
+                currentPumpState = rxPacket.payload.pumpState;
+                currentFanState  = rxPacket.payload.fanState;
+            }
+
             AiInferenceResult aiRes = aiEngine.predict(
                 rxPacket.payload.temperature,
                 rxPacket.payload.humidity,
                 rxPacket.payload.soilMoisture
             );
+
             if (mqttClient.connected()) {
                 snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
                          rxPacket.src_mac[0], rxPacket.src_mac[1], rxPacket.src_mac[2],
                          rxPacket.src_mac[3], rxPacket.src_mac[4], rxPacket.src_mac[5]);
 
                 JsonDocument doc;
-                doc["sensor_mac"]  = macStr;
-                doc["packet_id"]   = rxPacket.payload.packetId;
-                doc["temperature"] = rxPacket.payload.temperature;
-                doc["humidity"]    = rxPacket.payload.humidity;
+                doc["sensor_mac"]    = macStr;
+                doc["packet_id"]     = rxPacket.payload.packetId;
+                doc["temperature"]   = rxPacket.payload.temperature;
+                doc["humidity"]      = rxPacket.payload.humidity;
                 doc["soil_moisture"] = rxPacket.payload.soilMoisture;
-                doc["pump_state"]    = rxPacket.payload.pumpState;
-                doc["fan_state"]     = rxPacket.payload.fanState;
+                // Gửi trạng thái chuẩn đang được quản lý tại Central
+                doc["pump_state"]    = currentPumpState;
+                doc["fan_state"]     = currentFanState;
 
                 doc["ai_state_code"] = aiRes.stateCode;
                 doc["ai_state"]      = aiRes.stateText;
@@ -227,20 +251,6 @@ void gatewayTask(void* pvParameters) {
                     Serial.printf("[ESP Central -> PC] %s\n", jsonBuffer);
                 }
             }
-            // if (coreIotClient.connected()) {
-            //     JsonDocument coreDoc;
-            //     coreDoc["temperature"]   = rxPacket.payload.temperature;
-            //     coreDoc["humidity"]      = rxPacket.payload.humidity;
-            //     coreDoc["soil_moisture"] = rxPacket.payload.soilMoisture;
-            //     coreDoc["pump_state"]    = rxPacket.payload.pumpState;
-            //     coreDoc["fan_state"]     = rxPacket.payload.fanState;
-
-            //     char coreBuf[256];
-            //     size_t coreLen = serializeJson(coreDoc, coreBuf, sizeof(coreBuf));
-            //     if (coreIotClient.publish("esp/telemetry", coreBuf, coreLen)) {
-            //         Serial.printf("[ESP Central -> CoreIOT] %s\n", coreBuf);
-            //     }
-            // }
         }
 
 #if ENABLE_TEST
@@ -264,9 +274,9 @@ void setup() {
     mqttClient.setCallback(onMqttMessage);
     mqttClient.setBufferSize(512);
 
-    // coreIotClient.setServer(COREIOT_HOST, COREIOT_PORT);
-    // coreIotClient.setCallback(onCoreIotMessage);
-    // coreIotClient.setBufferSize(512);
+    coreIotClient.setServer(COREIOT_HOST, COREIOT_PORT);
+    coreIotClient.setCallback(onCoreIotMessage);
+    coreIotClient.setBufferSize(512);
 
     xTaskCreatePinnedToCore(gatewayTask, "Gateway_Task", 8192, nullptr, 2, nullptr, 1);
 }

@@ -223,24 +223,24 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
         return;
     }
 
-    if (strcmp(topic, MQTT_TOPIC_SUB) == 0) {
-        Serial.printf("[Local MQTT -> Central] %s: %s\n", topic, msg.c_str());
-        JsonDocument doc;
-        DeserializationError err = deserializeJson(doc, payload, length);
-        if (err) {
-            Serial.printf("[Local MQTT] Loi parse JSON: %s\n", err.c_str());
-            return;
-        }
+    // if (strcmp(topic, MQTT_TOPIC_SUB) == 0) {
+    //     Serial.printf("[Local MQTT -> Central] %s: %s\n", topic, msg.c_str());
+    //     JsonDocument doc;
+    //     DeserializationError err = deserializeJson(doc, payload, length);
+    //     if (err) {
+    //         Serial.printf("[Local MQTT] Loi parse JSON: %s\n", err.c_str());
+    //         return;
+    //     }
 
-        if (doc["pump"].is<bool>()) {
-            currentPumpState = doc["pump"].as<bool>();
-            pendingNodeControl = true;
-        }
-        if (doc["fan"].is<bool>()) {
-            currentFanState = doc["fan"].as<bool>();
-            pendingNodeControl = true;
-        }
-    }
+    //     if (doc["pump"].is<bool>()) {
+    //         currentPumpState = doc["pump"].as<bool>();
+    //         pendingNodeControl = true;
+    //     }
+    //     if (doc["fan"].is<bool>()) {
+    //         currentFanState = doc["fan"].as<bool>();
+    //         pendingNodeControl = true;
+    //     }
+    // }
 }
 void tryReconnectMqttNonBlocking() {
     static TickType_t lastAttemptTick = 0;
@@ -255,7 +255,7 @@ void tryReconnectMqttNonBlocking() {
     if (mqttClient.connect(clientId.c_str())) {
         Serial.println("[MQTT] Connected to MQTT Broker!");
         mqttClient.subscribe(MQTT_CMD_TOPIC);
-        mqttClient.subscribe(MQTT_TOPIC_SUB);
+        //mqttClient.subscribe(MQTT_TOPIC_SUB);
         preferences.begin("wifi-cfg", false);
         bool didRollback = preferences.getBool("did_rollback", false);
         if (didRollback) {

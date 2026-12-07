@@ -7,74 +7,27 @@ import paho.mqtt.client as mqtt
 LOCAL_BROKER = "127.0.0.1"
 LOCAL_PORT = 1883
 LOCAL_TELEMETRY_TOPIC = "esp/central/sensors"
-LOCAL_CONTROL_TOPIC = "esp/central/control"
 
-# Cấu hình CoreIOT Single Device (TẮT tùy chọn "Is gateway" trên CoreIOT)
+# Cấu hình CoreIOT Cloud (BẮT BUỘC dùng Access Token khác với ESP32 Central)
 COREIOT_HOST = "app.coreiot.io"
 COREIOT_PORT = 1883
-COREIOT_TOKEN = "uj8vx5jhfidd61imm3k8"
+COREIOT_TOKEN = "pjmg50uzwz2wscjpu9cc"  # <-- Tạo device riêng trên CoreIOT để lấy token này
+COREIOT_TELEMETRY_TOPIC = "esp/telemetry"
 
 aggregated_devices = {}
-device_state = {"pump": False, "fan": False}
 data_lock = threading.Lock()
 
-def parse_rpc_bool(raw_params) -> bool:
-    if isinstance(raw_params, dict):
-        return bool(raw_params.get("state", raw_params.get("enabled", False)))
-    if isinstance(raw_params, str):
-        return raw_params.strip().lower() == "true"
-    return bool(raw_params)
-
-# --- 1. KẾT NỐI COREIOT CLOUD (SINGLE DEVICE API) ---
-cloud_client = mqtt.Client(client_id="PC_IoT_Gateway")
+# --- 1. KẾT NỐI COREIOT CLOUD (CHỈ ĐẨY TELEMETRY) ---
+cloud_client = mqtt.Client(client_id="PC_Telemetry_Bridge")
 cloud_client.username_pw_set(COREIOT_TOKEN)
 
 def on_cloud_connect(client, userdata, flags, reason_code):
     if reason_code == 0:
-        print("[CoreIOT] Da ket noi Cloud MQTT (Single Device)!")
-        client.subscribe("v1/devices/me/rpc/request/+")
+        print("[CoreIOT] PC Bridge da ket noi Cloud MQTT thanh cong!")
     else:
-        print(f"[CoreIOT] Loi ket noi: {reason_code}")
-
-def on_cloud_message(client, userdata, msg):
-    topic = msg.topic
-    if topic.startswith("v1/devices/me/rpc/request/"):
-        request_id = topic.split("/")[-1]
-        response_topic = f"v1/devices/me/rpc/response/{request_id}"
-
-        try:
-            raw_text = msg.payload.decode("utf-8")
-            print(f"[CoreIOT -> PC] Nhan RPC tho: {raw_text}")
-            payload = json.loads(raw_text)
-
-            method = payload.get("method")
-            target_val = parse_rpc_bool(payload.get("params", False))
-
-            local_cmd = {}
-            rpc_reply = {}
-
-            if method == "setPump":
-                device_state["pump"] = target_val
-                local_cmd["pump"] = target_val
-                rpc_reply["pump_state"] = target_val
-            elif method == "setFan":
-                device_state["fan"] = target_val
-                local_cmd["fan"] = target_val
-                rpc_reply["fan_state"] = target_val
-            else:
-                return
-
-            # Gửi lệnh xuống ESP32 Central qua Local MQTT
-            local_client.publish(LOCAL_CONTROL_TOPIC, json.dumps(local_cmd))
-            print(f"[PC -> Local MQTT] Da day lenh: {local_cmd}")
-
-            # Phản hồi Two-Way RPC về CoreIOT để cập nhật trạng thái nút nhấn
-            client.publish(response_topic, json.dumps(rpc_reply))
-        except Exception as e:
-            print(f"[CoreIOT RPC Error] {e}")
+        print(f"[CoreIOT] Loi ket noi Cloud: {reason_code}")
 
 cloud_client.on_connect = on_cloud_connect
-cloud_client.on_message = on_cloud_message
 
 # --- 2. KẾT NỐI MẠNG LOCAL (ESP32 CENTRAL) ---
 local_client = mqtt.Client(client_id="PC_Local_Bridge")
@@ -132,7 +85,7 @@ def telemetry_aggregator_loop():
             }
 
         if cloud_client.is_connected():
-            cloud_client.publish("esp/telemetry", json.dumps(telemetry_payload))
+            cloud_client.publish(COREIOT_TELEMETRY_TOPIC, json.dumps(telemetry_payload))
             print(f"[PC -> CoreIOT] Da gui telemetry: {telemetry_payload}")
 
 if __name__ == "__main__":
